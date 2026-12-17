@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -474,11 +475,10 @@ const db = getFirestore(app);
 const API_CONFIG = { baseUrl: "https://fancy-hat-12f5.eduardgeldes6.workers.dev/api", headers: { "Content-Type": "application/json" } };
 let MARGEN = 0.10;
 
-// 🔥🔥🔥 CONFIGURACIÓN TELEGRAM + IMGBB + URL 🔥🔥🔥
+// 🔥🔥🔥 CONFIGURACIÓN TELEGRAM + IMGBB 🔥🔥🔥
 const TELEGRAM_TOKEN = "8496476677:AAF-Vg3IcaTza382gu82z3bV2KBsSuqTLc0";
 const TELEGRAM_CHAT_ID = "8292404854";
 const IMGBB_API_KEY = "ab00864be5d0bd2eb573f607ce8f2a85";
-const BASE_URL = 'https://mi-tienda-genial.netlify.app';
 // 🔥🔥🔥 FIN CONFIGURACIÓN 🔥🔥🔥
 
 let currentUser = null, selectedPack = null, selectedMethod = null, playerVerified = false, tasaParalelo = 70;
@@ -624,18 +624,12 @@ async function subirImagenANube(file) {
     });
 }
 
-// 🔥🔥🔥 ENVIAR NOTIFICACIÓN POR TELEGRAM CON BOTONES 🔥🔥🔥
+// 🔥 ENVIAR NOTIFICACIÓN POR TELEGRAM (SIN BOTONES) Y DEVOLVER message_id
 async function enviarNotificacionTelegram(pedido, imagenUrl) {
     if (!TELEGRAM_TOKEN || !TELEGRAM_CHAT_ID) {
         console.warn("⚠️ Telegram no configurado");
-        return false;
+        return { ok: false, messageId: null };
     }
-    
-    // 🔥 URLs mágicas para aceptar/rechazar desde Telegram
-    const urlAceptar = `${BASE_URL}?auto=accept&id=${pedido.id}`;
-    const urlRechazar = `${BASE_URL}?auto=reject&id=${pedido.id}`;
-    const urlAdmin = `${BASE_URL}#admin-panel`;
-    const urlWA = pedido.whatsapp ? `https://wa.me/58${pedido.whatsapp.replace(/^0/, '')}` : '#';
     
     const msg = 
         `🔔 *NUEVO PEDIDO - Diamond Store*\n\n` +
@@ -650,35 +644,24 @@ async function enviarNotificacionTelegram(pedido, imagenUrl) {
         `🌎 *Región:* ${pedido.playerRegion || 'LATAM'}\n` +
         `📅 *Fecha:* ${pedido.fecha}`;
     
-    const botones = {
-        inline_keyboard: [
-            [
-                { text: '✅ ACEPTAR PEDIDO', url: urlAceptar },
-                { text: '❌ RECHAZAR', url: urlRechazar }
-            ],
-            [
-                { text: '📋 Ver en Admin', url: urlAdmin },
-                { text: '💬 WhatsApp Cliente', url: urlWA }
-            ]
-        ]
-    };
-    
     try {
-        // 1) Enviar mensaje con botones
+        // 1) Enviar mensaje de texto (SIN botones)
         const resTexto = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 chat_id: TELEGRAM_CHAT_ID,
                 text: msg,
-                parse_mode: 'Markdown',
-                reply_markup: botones
+                parse_mode: 'Markdown'
             })
         });
         const dataTexto = await resTexto.json();
-        console.log("📱 Telegram:", dataTexto);
+        console.log("📱 Telegram texto:", dataTexto);
         
-        // 2) Enviar imagen con botones
+        // 🔥 Guardar el message_id del mensaje de texto
+        const messageId = dataTexto.result?.message_id;
+        
+        // 2) Enviar imagen (SIN botones)
         if (imagenUrl) {
             await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendPhoto`, {
                 method: 'POST',
@@ -686,15 +669,36 @@ async function enviarNotificacionTelegram(pedido, imagenUrl) {
                 body: JSON.stringify({
                     chat_id: TELEGRAM_CHAT_ID,
                     photo: imagenUrl,
-                    caption: `📸 Capture - ID: ${pedido.playerID} | Ref: ${pedido.ref}`,
-                    reply_markup: botones
+                    caption: `📸 Capture - ID: ${pedido.playerID} | Ref: ${pedido.ref}`
                 })
             });
         }
         
-        return dataTexto.ok === true;
+        return { ok: dataTexto.ok === true, messageId };
     } catch (e) {
         console.error("❌ Error Telegram:", e);
+        return { ok: false, messageId: null };
+    }
+}
+
+// 🔥 BORRAR MENSAJE DE TELEGRAM
+async function borrarMensajeTelegram(messageId) {
+    if (!messageId) return false;
+    
+    try {
+        const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/deleteMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                chat_id: TELEGRAM_CHAT_ID,
+                message_id: messageId
+            })
+        });
+        const data = await res.json();
+        console.log("🗑️ Borrar mensaje:", data);
+        return data.ok === true;
+    } catch (e) {
+        console.error("❌ Error borrando mensaje:", e);
         return false;
     }
 }
@@ -716,130 +720,13 @@ window.probarTelegram = async () => {
         playerRegion: "LATAM",
         fecha: new Date().toLocaleString('es-ES')
     };
-    const ok = await enviarNotificacionTelegram(pedidoPrueba, "https://i.ibb.co/7twhJpK7/icono.jpg");
-    if (ok) {
+    const resultado = await enviarNotificacionTelegram(pedidoPrueba, "https://i.ibb.co/7twhJpK7/icono.jpg");
+    if (resultado.ok) {
         showToast("✅ ¡Mensaje de prueba enviado! Revisa tu Telegram", "success");
     } else {
         showToast("❌ Falló. Revisa TOKEN y CHAT_ID", "error");
     }
 };
-
-// 🔥🔥🔥 AUTO-ACEPTAR / AUTO-RECHAZAR DESDE TELEGRAM 🔥🔥🔥
-async function procesarAccionAutomatica() {
-    const params = new URLSearchParams(window.location.search);
-    const auto = params.get('auto');
-    const pedidoId = params.get('id');
-    
-    if (!auto || !pedidoId) return;
-    
-    // Esperar a que Firebase esté listo
-    await new Promise(r => setTimeout(r, 3000));
-    
-    // Verificar que sea admin
-    if (!currentUser || currentUser.email !== MASTER_ADMIN) {
-        alert('❌ Debes iniciar sesión como admin primero');
-        window.location.href = BASE_URL + '#login-form';
-        return;
-    }
-    
-    try {
-        const pedidoRef = doc(db, 'pedidos', pedidoId);
-        const snap = await getDoc(pedidoRef);
-        
-        if (!snap.exists()) {
-            alert('❌ Pedido no encontrado');
-            return;
-        }
-        
-        const pedido = snap.data();
-        
-        if (auto === 'accept') {
-            // Buscar el paquete
-            const pkg = packages.find(p => (p.api_product_id || p.id) === pedido.apiProductId);
-            const costUSD = pkg?.costUSD || 0;
-            
-            // Llamar a Central One
-            const r = await fetch(`${API_CONFIG.baseUrl}/comprar`, {
-                method: "POST",
-                headers: API_CONFIG.headers,
-                body: JSON.stringify({
-                    product_id: pedido.apiProductId,
-                    player_id: pedido.playerID,
-                    server_id: null
-                })
-            });
-            const d = await r.json();
-            
-            if (d.ok && d.order_id) {
-                const precioUSD = pedido.moneda === 'VES' ? pedido.precio / tasaParalelo : pedido.precio;
-                const gananciaUSD = precioUSD - costUSD;
-                const gananciaBs = gananciaUSD * tasaParalelo;
-                
-                await updateDoc(pedidoRef, {
-                    status: 'completado',
-                    apiOrderId: d.order_id,
-                    costUSD,
-                    gananciaBs,
-                    gananciaUSD,
-                    completadoAt: serverTimestamp()
-                });
-                
-                if (pkg) {
-                    await updateDoc(doc(db, 'paquetes', pkg.id), {
-                        stock: Math.max(0, (pkg.stock || 0) - 1)
-                    }).catch(() => {});
-                }
-                
-                // Notificar éxito por Telegram
-                await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        chat_id: TELEGRAM_CHAT_ID,
-                        text: `✅ *PEDIDO ACEPTADO AUTOMÁTICAMENTE*\n\n📦 ${pedido.pack}\n🆔 ID: ${pedido.playerID}\n📦 API Order: ${d.order_id}\n💰 Ganancia: Bs.${gananciaBs.toFixed(2)}`,
-                        parse_mode: 'Markdown'
-                    })
-                });
-                
-                alert(`✅ ¡COMPRA EXITOSA!\n\n📦 Order ID: ${d.order_id}\n💰 Ganancia: Bs.${gananciaBs.toFixed(2)}\n\nLa recarga se envió al cliente.`);
-            } else {
-                alert(`⚠️ Falló la compra en Central One:\n${d.error || 'Error desconocido'}\n\nRevisa tu saldo.`);
-            }
-        }
-        else if (auto === 'reject') {
-            await updateDoc(pedidoRef, {
-                status: 'rechazado',
-                updatedAt: serverTimestamp()
-            });
-            
-            await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    chat_id: TELEGRAM_CHAT_ID,
-                    text: `❌ *PEDIDO RECHAZADO*\n\n📦 ${pedido.pack}\n🆔 ID: ${pedido.playerID}\n💰 ${pedido.moneda === 'VES' ? 'Bs.' : '$'}${pedido.precio?.toFixed(2)}`,
-                    parse_mode: 'Markdown'
-                })
-            });
-            
-            alert('🗑️ Pedido rechazado');
-        }
-        
-        // Limpiar URL y ir al admin
-        window.location.href = BASE_URL + '#admin-panel';
-    } catch (e) {
-        alert('❌ Error: ' + e.message);
-        console.error(e);
-    }
-}
-
-// 🔥 Ejecutar al cargar si viene de Telegram
-window.addEventListener('load', () => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('auto')) {
-        procesarAccionAutomatica();
-    }
-});
 
 window.showToast = (message, type = 'info') => {
     const container = document.getElementById('toast-container');
@@ -1835,7 +1722,7 @@ window.selectPayment = (method) => {
     else instr.innerHTML = `<p class="font-bold text-cyan-400 mb-2">Zinli:</p><p>Correo: eduardgeldes6@gmail.com</p><p class="text-green-400 font-bold mt-2">💰 $${selectedPack.priceUSD.toFixed(2)} USD</p>`;
 };
 
-// 🔥🔥🔥 CONFIRMAR COMPRA: SUBE A IMGBB + ENVÍA TELEGRAM AUTOMÁTICO 🔥🔥🔥
+// 🔥🔥🔥 CONFIRMAR COMPRA: SUBE A IMGBB + ENVÍA TELEGRAM + GUARDA message_id 🔥🔥🔥
 window.confirmPurchase = async () => {
     if(!selectedPack) { showToast("❌ Selecciona un paquete", "error"); return; }
     const pid = document.getElementById('playerID').value.trim();
@@ -1859,6 +1746,10 @@ window.confirmPurchase = async () => {
         // 1) Subir imagen a imgbb
         showToast("☁️ Subiendo comprobante...", "info");
         const imagenUrl = await subirImagenANube(captureFile);
+        
+        if (!imagenUrl) {
+            showToast("⚠️ No se pudo subir la imagen, pero el pedido se guardará", "warning");
+        }
         
         // 2) Crear pedido con imagenUrl incluida
         const pedidoData = {
@@ -1887,9 +1778,13 @@ window.confirmPurchase = async () => {
         
         // 3) ENVIAR NOTIFICACIÓN AUTOMÁTICA POR TELEGRAM
         showToast("📲 Enviando notificación...", "info");
-        const enviado = await enviarNotificacionTelegram(pedidoData, imagenUrl);
+        const resultado = await enviarNotificacionTelegram(pedidoData, imagenUrl);
         
-        if (enviado) {
+        if (resultado.ok && resultado.messageId) {
+            // 🔥 Guardar el message_id en Firestore para poder borrarlo después
+            await updateDoc(doc(db, 'pedidos', pedidoData.id), {
+                telegramMessageId: resultado.messageId
+            });
             showToast("✅ ¡Comprobante enviado!", "success");
         } else {
             showToast("⚠️ Pedido guardado pero la notificación falló", "warning");
@@ -1980,6 +1875,7 @@ function startAdminDashboard() {
     });
 }
 
+// 🔥🔥🔥 ACEPTAR PEDIDO + BORRAR MENSAJE DE TELEGRAM 🔥🔥🔥
 window.acceptPayment = async (orderId, playerId, serverId, apiProductId, precioCliente, monedaCliente) => {
     const ok = await showConfirm('¿Aceptar y comprar en el proveedor?');
     if (!ok) return;
@@ -1997,16 +1893,39 @@ window.acceptPayment = async (orderId, playerId, serverId, apiProductId, precioC
             const gananciaBs = gananciaUSD * tasaParalelo;
             await updateDoc(doc(db, 'pedidos', orderId), { status: 'completado', apiOrderId: d.order_id, costUSD, gananciaBs, gananciaUSD, completadoAt: serverTimestamp() });
             if (pkg) await updateDoc(doc(db, 'paquetes', pkg.id), { stock: Math.max(0, (pkg.stock || 0) - 1) }).catch(() => {});
+            
+            // 🔥 Borrar mensaje de Telegram
+            const pedidoRef = doc(db, 'pedidos', orderId);
+            const snap = await getDoc(pedidoRef);
+            if (snap.exists()) {
+                const pedido = snap.data();
+                if (pedido.telegramMessageId) {
+                    await borrarMensajeTelegram(pedido.telegramMessageId);
+                }
+            }
+            
             showToast(`✅ ¡COMPRA EXITOSA! +Bs.${gananciaBs.toFixed(2)}`, 'success');
         } else { showToast(`⚠️ Falló: ${d.error || 'Error'}`, 'error'); }
     } catch (e) { showToast("❌ " + e.message, 'error'); }
     finally { btn.disabled = false; btn.innerHTML = originalText; }
 };
 
+// 🔥🔥🔥 RECHAZAR PEDIDO + BORRAR MENSAJE DE TELEGRAM 🔥🔥🔥
 window.rejectPayment = async (orderId) => {
     const ok = await showConfirm('¿Rechazar este pedido?');
     if(!ok) return;
-    await updateDoc(doc(db, 'pedidos', orderId), { status: 'rechazado', updatedAt: serverTimestamp() });
+    
+    // 🔥 Borrar mensaje de Telegram ANTES de rechazar
+    const pedidoRef = doc(db, 'pedidos', orderId);
+    const snap = await getDoc(pedidoRef);
+    if (snap.exists()) {
+        const pedido = snap.data();
+        if (pedido.telegramMessageId) {
+            await borrarMensajeTelegram(pedido.telegramMessageId);
+        }
+    }
+    
+    await updateDoc(pedidoRef, { status: 'rechazado', updatedAt: serverTimestamp() });
     showToast('🗑️ Pedido rechazado', 'warning');
 };
 </script>
