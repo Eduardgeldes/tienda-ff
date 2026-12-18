@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -311,6 +310,11 @@ input, select, textarea { background: rgba(0,0,0,0.5) !important; border: 1px so
       <input type="tel" id="player-whatsapp" placeholder="Ej: 04161234567" class="w-full p-4 rounded-xl outline-none font-bold bg-green-900/30 border-green-500/50">
     </div>
     <p class="text-[10px] text-gray-500 mt-1">Con el 0 inicial. Ej: 04161234567</p>
+  </div>
+  <div>
+    <label class="text-[10px] text-gray-400 uppercase font-bold block mb-2">🌐 Servidor / Región (opcional)</label>
+    <input type="text" id="player-server" placeholder="Ej: LATAM, 1234, etc." class="w-full p-4 rounded-xl outline-none font-bold bg-black/30 border border-cyan-500/30">
+    <p class="text-[10px] text-gray-500 mt-1">Algunos juegos lo requieren. Si no sabes, déjalo vacío.</p>
   </div>
   <div>
     <label class="text-[10px] text-gray-400 uppercase font-bold block mb-2">🔢 Últimos dígitos de la referencia</label>
@@ -645,7 +649,6 @@ async function enviarNotificacionTelegram(pedido, imagenUrl) {
         `📅 *Fecha:* ${pedido.fecha}`;
     
     try {
-        // 1) Enviar mensaje de texto (SIN botones)
         const resTexto = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -658,10 +661,8 @@ async function enviarNotificacionTelegram(pedido, imagenUrl) {
         const dataTexto = await resTexto.json();
         console.log("📱 Telegram texto:", dataTexto);
         
-        // 🔥 Guardar el message_id del mensaje de texto
         const messageId = dataTexto.result?.message_id;
         
-        // 2) Enviar imagen (SIN botones)
         if (imagenUrl) {
             await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendPhoto`, {
                 method: 'POST',
@@ -858,8 +859,55 @@ async function saveUserDataToFirestore(user) { try { await setDoc(doc(db, 'users
 async function verifyUserDataInFirestore(user) { try { const ref = doc(db, 'users', user.uid); const snap = await getDoc(ref); if (!snap.exists()) await saveUserDataToFirestore(user); } catch (e) {} }
 
 function setApiStatus(type, text) { const el = document.getElementById('api-status-indicator'); if (el) el.innerHTML = `<span class="api-status ${type}"><i class="fas ${type==='ok'?'fa-check-circle':'fa-times-circle'}"></i> ${text}</span>`; }
-async function testPing() { setApiStatus('checking', 'Probando...'); try { const r = await fetch(`${API_CONFIG.baseUrl}/ping`); if (r.ok) setApiStatus('ok', '✅ Conectado'); else setApiStatus('error', `Error ${r.status}`); } catch (e) { setApiStatus('error', e.message); } }
-async function checkBalance() { setApiStatus('checking', 'Saldo...'); try { const r = await fetch(`${API_CONFIG.baseUrl}/balance`); const d = await r.json(); if (d.ok || d.balance !== undefined) { const s = d.balance || 0; setApiStatus('ok', `💰 $${parseFloat(s).toFixed(2)}`); document.getElementById('stat-api-balance').innerText = `$${parseFloat(s).toFixed(2)}`; } else setApiStatus('error', '❌ Error'); } catch (e) { setApiStatus('error', e.message); } }
+
+async function testPing() { 
+    setApiStatus('checking', 'Probando...'); 
+    try { 
+        const r = await fetch(`${API_CONFIG.baseUrl}/ping`); 
+        if (r.ok) setApiStatus('ok', '✅ Conectado'); 
+        else setApiStatus('error', `Error ${r.status}`); 
+    } catch (e) { setApiStatus('error', e.message); } 
+}
+
+// 🔥🔥🔥 CHECK BALANCE CORREGIDO 🔥🔥🔥
+async function checkBalance() { 
+    setApiStatus('checking', 'Consultando saldo...'); 
+    try { 
+        const url = `${API_CONFIG.baseUrl}/balance`;
+        console.log("🔍 URL:", url);
+        
+        const r = await fetch(url, { 
+            method: 'GET',
+            headers: { 'Content-Type': 'application/json' }
+        }); 
+        
+        console.log("📥 Status:", r.status);
+        
+        const text = await r.text();
+        console.log("📥 Response text:", text);
+        
+        try {
+            const d = JSON.parse(text);
+            console.log("📥 Response JSON:", d);
+            
+            // 🔥 La respuesta tiene "available_balance", no "balance"
+            const saldo = parseFloat(d.available_balance || d.balance || 0);
+            
+            if (r.ok && !isNaN(saldo)) { 
+                setApiStatus('ok', `💰 $${saldo.toFixed(4)}`); 
+                document.getElementById('stat-api-balance').innerText = `$${saldo.toFixed(2)}`; 
+            } else { 
+                setApiStatus('error', `❌ ${d.error || 'Error'}`);
+            }
+        } catch(e) {
+            console.error("❌ No es JSON válido:", text);
+            setApiStatus('error', 'Respuesta no es JSON');
+        }
+    } catch (e) { 
+        console.error("❌ Error fetch:", e);
+        setApiStatus('error', e.message); 
+    } 
+}
 
 function detectarCategoria(nombre, productType, targetFields, gameId) {
     const n = (nombre || '').toLowerCase();
@@ -1699,6 +1747,7 @@ window.openCheckout = (name, priceUSD, priceVES, gameId, apiProductId, entrega) 
     document.getElementById('playerID').value = idPorJuego[gameId] || document.getElementById('home-player-id').value;
     document.getElementById('payRef').value = '';
     document.getElementById('player-whatsapp').value = '';
+    document.getElementById('player-server').value = '';
     document.getElementById('player-capture').value = '';
     document.getElementById('capture-preview').classList.add('hidden-section');
     document.getElementById('checkout-player-name').innerText = detectedPlayerName || '--';
@@ -1722,12 +1771,13 @@ window.selectPayment = (method) => {
     else instr.innerHTML = `<p class="font-bold text-cyan-400 mb-2">Zinli:</p><p>Correo: eduardgeldes6@gmail.com</p><p class="text-green-400 font-bold mt-2">💰 $${selectedPack.priceUSD.toFixed(2)} USD</p>`;
 };
 
-// 🔥🔥🔥 CONFIRMAR COMPRA: SUBE A IMGBB + ENVÍA TELEGRAM + GUARDA message_id 🔥🔥🔥
+// 🔥🔥🔥 CONFIRMAR COMPRA CON DEBUGGING 🔥🔥🔥
 window.confirmPurchase = async () => {
     if(!selectedPack) { showToast("❌ Selecciona un paquete", "error"); return; }
     const pid = document.getElementById('playerID').value.trim();
     const ref = document.getElementById('payRef').value.trim();
     const whatsapp = document.getElementById('player-whatsapp').value.trim();
+    const serverId = document.getElementById('player-server').value.trim();
     const captureFile = document.getElementById('player-capture').files[0];
     
     if(!pid) { showToast("❌ ID requerido", "error"); return; }
@@ -1743,7 +1793,6 @@ window.confirmPurchase = async () => {
         const finalPrice = selectedMethod === 'Pago Móvil' ? selectedPack.priceVES : selectedPack.priceUSD;
         const moneda = selectedMethod === 'Pago Móvil' ? 'VES' : 'USD';
         
-        // 1) Subir imagen a imgbb
         showToast("☁️ Subiendo comprobante...", "info");
         const imagenUrl = await subirImagenANube(captureFile);
         
@@ -1751,7 +1800,6 @@ window.confirmPurchase = async () => {
             showToast("⚠️ No se pudo subir la imagen, pero el pedido se guardará", "warning");
         }
         
-        // 2) Crear pedido con imagenUrl incluida
         const pedidoData = {
             userId: currentUser.uid,
             email: currentUser.email,
@@ -1767,6 +1815,7 @@ window.confirmPurchase = async () => {
             ref,
             gameId: selectedPack.gameId,
             whatsapp,
+            serverId: serverId || null,
             imagenUrl: imagenUrl || '',
             status: 'pendiente',
             fecha: new Date().toLocaleString('es-ES'),
@@ -1776,12 +1825,10 @@ window.confirmPurchase = async () => {
         const docRef = await addDoc(collection(db, 'pedidos'), pedidoData);
         pedidoData.id = docRef.id;
         
-        // 3) ENVIAR NOTIFICACIÓN AUTOMÁTICA POR TELEGRAM
         showToast("📲 Enviando notificación...", "info");
         const resultado = await enviarNotificacionTelegram(pedidoData, imagenUrl);
         
         if (resultado.ok && resultado.messageId) {
-            // 🔥 Guardar el message_id en Firestore para poder borrarlo después
             await updateDoc(doc(db, 'pedidos', pedidoData.id), {
                 telegramMessageId: resultado.messageId
             });
@@ -1852,6 +1899,7 @@ function startAdminDashboard() {
                         <p class="text-cyan-400 font-bold">${o.pack}</p>
                         <p class="text-xs text-gray-400">${o.email}</p>
                         <p class="text-lg font-mono mt-2">ID: ${o.playerID}</p>
+                        <p class="text-[10px] text-purple-400 mt-1">🔑 API Product ID: ${o.apiProductId || 'VACÍO'}</p>
                         <p class="text-sm text-white font-bold">👤 ${o.playerName || 'Sin nombre'} • 🌎 ${o.playerRegion || 'LATAM'}</p>
                         ${whatsappBtn}${captureBtn}
                         <p class="text-xs text-yellow-500 mt-2">Ref: ${o.ref} (${o.metodo})</p>
@@ -1866,7 +1914,7 @@ function startAdminDashboard() {
                     </div>
                 </div>
                 <div class="flex gap-2">
-                    <button onclick="acceptPayment('${o.id}', '${o.playerID}', '', '${o.apiProductId||''}', ${o.precio}, '${o.moneda}')" class="bg-green-600/20 text-green-400 px-4 py-2 rounded-xl text-[10px] font-bold uppercase flex-1">✅ Aceptar</button>
+                    <button onclick="acceptPayment('${o.id}', '${o.playerID}', '${o.serverId || ''}', '${o.apiProductId||''}', ${o.precio}, '${o.moneda}')" class="bg-green-600/20 text-green-400 px-4 py-2 rounded-xl text-[10px] font-bold uppercase flex-1">✅ Aceptar</button>
                     <button onclick="rejectPayment('${o.id}')" class="bg-red-600/20 text-red-400 px-4 py-2 rounded-xl text-[10px] font-bold uppercase flex-1">Rechazar</button>
                 </div>
             </div>`;
@@ -1875,26 +1923,95 @@ function startAdminDashboard() {
     });
 }
 
-// 🔥🔥🔥 ACEPTAR PEDIDO + BORRAR MENSAJE DE TELEGRAM 🔥🔥🔥
+// 🔥🔥🔥 ACEPTAR PEDIDO CON DEBUGGING COMPLETO 🔥🔥🔥
 window.acceptPayment = async (orderId, playerId, serverId, apiProductId, precioCliente, monedaCliente) => {
-    const ok = await showConfirm('¿Aceptar y comprar en el proveedor?');
+    console.log("🔍 ========== INICIO ACEPTAR PEDIDO ==========");
+    console.log("orderId:", orderId);
+    console.log("playerId:", playerId);
+    console.log("serverId:", serverId);
+    console.log("apiProductId:", apiProductId);
+    console.log("precioCliente:", precioCliente);
+    console.log("monedaCliente:", monedaCliente);
+    
+    if (!apiProductId || apiProductId === 'undefined' || apiProductId === '') {
+        alert('❌ El producto no tiene API Product ID. Re-sincroniza el catálogo.');
+        return;
+    }
+    
+    const ok = await showConfirm(`¿Aceptar y comprar?\n\nProducto ID: ${apiProductId}\nJugador ID: ${playerId}`);
     if (!ok) return;
+    
     const btn = event.target;
     const originalText = btn.innerHTML;
-    btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Comprando...';
+    btn.disabled = true; 
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Comprando...';
+    
     try {
         const pkg = packages.find(p => (p.api_product_id || p.id) === apiProductId);
         const costUSD = pkg?.costUSD || 0;
-        const r = await fetch(`${API_CONFIG.baseUrl}/comprar`, { method: "POST", headers: API_CONFIG.headers, body: JSON.stringify({ product_id: apiProductId, player_id: playerId, server_id: serverId || null }) });
-        const d = await r.json();
+        
+        console.log("📦 Paquete:", pkg);
+        console.log("💵 Costo:", costUSD);
+        
+        const bodyData = {
+            product_id: String(apiProductId),
+            player_id: String(playerId)
+        };
+        
+        if (serverId && serverId !== '' && serverId !== 'null' && serverId !== 'undefined') {
+            bodyData.server_id = String(serverId);
+            console.log("🌐 Server ID agregado:", serverId);
+        } else {
+            console.log("⚠️ Sin server_id");
+        }
+        
+        console.log("📤 Enviando a Central One:", bodyData);
+        console.log("📡 URL:", `${API_CONFIG.baseUrl}/comprar`);
+        
+        const r = await fetch(`${API_CONFIG.baseUrl}/comprar`, { 
+            method: "POST", 
+            headers: { "Content-Type": "application/json" }, 
+            body: JSON.stringify(bodyData) 
+        });
+        
+        console.log("📥 Status HTTP:", r.status);
+        
+        const text = await r.text();
+        console.log("📥 Response text:", text);
+        
+        let d;
+        try {
+            d = JSON.parse(text);
+        } catch(e) {
+            console.error("❌ La respuesta no es JSON:", text);
+            throw new Error(`Respuesta inválida del servidor: ${text.substring(0, 100)}`);
+        }
+        
+        console.log("📥 Response JSON:", d);
+        
         if (d.ok && d.order_id) {
+            console.log("✅ COMPRA EXITOSA:", d.order_id);
+            
             const precioUSD = monedaCliente === 'VES' ? precioCliente / tasaParalelo : precioCliente;
             const gananciaUSD = precioUSD - costUSD;
             const gananciaBs = gananciaUSD * tasaParalelo;
-            await updateDoc(doc(db, 'pedidos', orderId), { status: 'completado', apiOrderId: d.order_id, costUSD, gananciaBs, gananciaUSD, completadoAt: serverTimestamp() });
-            if (pkg) await updateDoc(doc(db, 'paquetes', pkg.id), { stock: Math.max(0, (pkg.stock || 0) - 1) }).catch(() => {});
             
-            // 🔥 Borrar mensaje de Telegram
+            await updateDoc(doc(db, 'pedidos', orderId), { 
+                status: 'completado', 
+                apiOrderId: d.order_id, 
+                costUSD, 
+                gananciaBs, 
+                gananciaUSD, 
+                completadoAt: serverTimestamp() 
+            });
+            
+            if (pkg) {
+                await updateDoc(doc(db, 'paquetes', pkg.id), { 
+                    stock: Math.max(0, (pkg.stock || 0) - 1) 
+                }).catch(() => {});
+            }
+            
+            // Borrar mensaje de Telegram
             const pedidoRef = doc(db, 'pedidos', orderId);
             const snap = await getDoc(pedidoRef);
             if (snap.exists()) {
@@ -1904,10 +2021,22 @@ window.acceptPayment = async (orderId, playerId, serverId, apiProductId, precioC
                 }
             }
             
-            showToast(`✅ ¡COMPRA EXITOSA! +Bs.${gananciaBs.toFixed(2)}`, 'success');
-        } else { showToast(`⚠️ Falló: ${d.error || 'Error'}`, 'error'); }
-    } catch (e) { showToast("❌ " + e.message, 'error'); }
-    finally { btn.disabled = false; btn.innerHTML = originalText; }
+            showToast(`✅ ¡COMPRA EXITOSA! Order: ${d.order_id}`, 'success');
+        } else {
+            const errorMsg = d.error || d.message || JSON.stringify(d);
+            console.error("❌ Central One rechazó:", errorMsg);
+            showToast(`⚠️ Falló: ${errorMsg}`, 'error');
+            alert(`❌ Central One rechazó la compra:\n\n${errorMsg}\n\nVerifica:\n1. Saldo suficiente\n2. product_id válido\n3. player_id válido\n4. server_id si es requerido`);
+        }
+    } catch (e) { 
+        console.error("❌ ERROR:", e);
+        showToast("❌ " + e.message, 'error'); 
+        alert(`Error: ${e.message}`);
+    }
+    finally { 
+        btn.disabled = false; 
+        btn.innerHTML = originalText; 
+    }
 };
 
 // 🔥🔥🔥 RECHAZAR PEDIDO + BORRAR MENSAJE DE TELEGRAM 🔥🔥🔥
@@ -1915,7 +2044,6 @@ window.rejectPayment = async (orderId) => {
     const ok = await showConfirm('¿Rechazar este pedido?');
     if(!ok) return;
     
-    // 🔥 Borrar mensaje de Telegram ANTES de rechazar
     const pedidoRef = doc(db, 'pedidos', orderId);
     const snap = await getDoc(pedidoRef);
     if (snap.exists()) {
