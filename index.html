@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -434,7 +435,7 @@ input, select, textarea { background: rgba(0,0,0,0.5) !important; border: 1px so
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import { getAuth, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getAuth, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, doc, setDoc, collection, addDoc, getDocs, updateDoc, onSnapshot, serverTimestamp, query, where, deleteDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -453,14 +454,32 @@ const db = getFirestore(app);
 const API_CONFIG = { baseUrl: "https://fancy-hat-12f5.eduardgeldes6.workers.dev/api", headers: { "Content-Type": "application/json" } };
 let MARGEN = 0.10;
 
-async function getWorkerAuthHeaders() {
+async function getWorkerAuthHeaders(forceRefresh = false) {
     const headers = { "Content-Type": "application/json" };
     if (currentUser && typeof currentUser.getIdToken === 'function') {
-        const token = await currentUser.getIdToken();
+        const token = await currentUser.getIdToken(forceRefresh);
         headers["Authorization"] = `Bearer ${token}`;
     }
     return headers;
 }
+
+window.verificarCorreoAdmin = async () => {
+    if (!currentUser) { showToast('❌ Inicia sesión primero', 'error'); return; }
+    try {
+        await currentUser.reload();
+        if (currentUser.emailVerified) {
+            await currentUser.getIdToken(true);
+            showToast('✅ Tu correo ya está verificado. Prueba Saldo ahora.', 'success');
+            setApiStatus('ok', '✅ Correo verificado');
+            return;
+        }
+        await sendEmailVerification(currentUser);
+        showToast('📩 Te enviamos el enlace de verificación a tu Gmail (revisa Spam).', 'info');
+        setApiStatus('ok', '📩 Revisa tu Gmail y luego pulsa Saldo');
+    } catch (e) {
+        showToast('❌ ' + (e.message || 'Error enviando verificación'), 'error');
+    }
+};
 
 function escapeHtml(val) {
     return String(val ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -808,15 +827,19 @@ async function testPing() { setApiStatus('checking', 'Probando...'); try { const
 async function checkBalance() { 
     setApiStatus('checking', 'Consultando saldo...'); 
     try { 
-        const authHeaders = await getWorkerAuthHeaders();
+        if (currentUser) await currentUser.reload().catch(() => {});
+        const authHeaders = await getWorkerAuthHeaders(true);
         const r = await fetch(`${API_CONFIG.baseUrl}/balance`, { method: 'GET', headers: authHeaders }); 
-        const d = await r.json();
+        const d = await r.json().catch(() => ({}));
         const saldo = parseFloat(d.available_balance || d.balance || 0);
         if (r.ok && !isNaN(saldo)) { 
             setApiStatus('ok', `💰 $${saldo.toFixed(4)}`); 
             document.getElementById('stat-api-balance').innerText = `$${saldo.toFixed(2)}`; 
-        } else { setApiStatus('error', `❌ ${d.error || 'Error'}`); } 
-    } catch (e) { setApiStatus('error', e.message); } 
+        } else if (r.status === 403 && currentUser && !currentUser.emailVerified) {
+            const el = document.getElementById('api-status-indicator');
+            if (el) el.innerHTML = `<span class="api-status error"><i class="fas fa-envelope"></i> Falta verificar tu correo admin</span> <button onclick="verificarCorreoAdmin()" class="btn-api ml-2">📩 Enviar verificación a mi Gmail</button>`;
+        } else { setApiStatus('error', `❌ ${escapeHtml(d.error || 'Error ' + r.status)}`); } 
+    } catch (e) { setApiStatus('error', escapeHtml(e.message)); } 
 }
 
 function detectarCategoria(nombre, productType, targetFields, gameId) {
@@ -1605,7 +1628,6 @@ window.confirmPurchase = async () => {
         const finalPrice = selectedMethod === 'Pago Móvil' ? selectedPack.priceVES : selectedPack.priceUSD;
         const moneda = selectedMethod === 'Pago Móvil' ? 'VES' : 'USD';
         
-        showToast("☁️ Subiendo comprobante a imgbb...", "info");
         const imagenUrl = await subirImagenANube(captureFile);
         
         const pedidoData = {
@@ -1619,15 +1641,12 @@ window.confirmPurchase = async () => {
         const docRef = await addDoc(collection(db, 'pedidos'), pedidoData);
         pedidoData.id = docRef.id;
         
-        showToast("📲 Enviando notificación a Telegram...", "info");
         const resultado = await enviarNotificacionTelegram(pedidoData, imagenUrl);
         
         if (resultado.ok && resultado.messageId) {
             await updateDoc(doc(db, 'pedidos', pedidoData.id), { telegramMessageId: resultado.messageId });
-            showToast("✅ ¡Comprobante enviado!", "success");
-        } else {
-            showToast("⚠️ Pedido guardado pero la notificación falló", "warning");
         }
+        showToast("✅ Paquete enviado", "success");
         
         showSection('history');
     } catch(e) { showToast("❌ " + e.message, "error"); }
