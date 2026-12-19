@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -193,30 +192,29 @@ input, select, textarea { background: rgba(0,0,0,0.5) !important; border: 1px so
 <p class="text-gray-400 text-sm mb-10 max-w-md mx-auto">Elige tu juego, pon tu ID y detectamos tu región 🌎</p>
 <div class="flex flex-col sm:flex-row gap-4 w-full max-w-md">
 <button onclick="showSection('home')" class="btn-primary text-black font-bold py-4 px-8 rounded-2xl uppercase text-sm flex-1">Ver Tienda</button>
-<button onclick="showSection('login-form')" class="bg-white/5 border border-white/20 text-white font-bold py-4 px-8 rounded-2xl uppercase text-sm flex-1">Iniciar Sesión</button>
-<button onclick="showSection('register-form')" class="bg-cyan-600/20 border border-cyan-400/30 text-cyan-400 font-bold py-4 px-8 rounded-2xl uppercase text-sm flex-1">Crear Cuenta</button>
+<button type="button" onclick="handleGoogleLogin(this)" class="bg-white text-gray-900 hover:bg-gray-100 font-bold py-4 px-8 rounded-2xl uppercase text-sm flex-1 flex items-center justify-center gap-2 transition"><i class="fab fa-google text-red-500"></i> Entrar con Google</button>
 </div>
 <p id="online-welcome" class="mt-6 text-xs text-gray-500"><span class="online-dot"></span><span id="online-welcome-count">0</span> usuarios en línea</p>
 </section>
 
-<section id="login-form" class="hidden-section max-w-md mx-auto glass-morphism p-10 rounded-3xl">
-<h2 class="gaming-font text-2xl text-center mb-8 uppercase">Ingresar</h2>
-<form id="loginForm" class="space-y-5">
-<input type="email" id="loginEmail" placeholder="Email" class="w-full p-4 rounded-xl outline-none" required>
-<input type="password" id="loginPass" placeholder="Contraseña" class="w-full p-4 rounded-xl outline-none" required>
-<button type="submit" class="w-full btn-primary text-black py-4 rounded-xl font-bold uppercase">Entrar</button>
-<button type="button" onclick="showSection('welcome-screen')" class="w-full text-gray-500 text-xs uppercase font-bold pt-2">Volver</button>
-</form>
+<section id="login-form" class="hidden-section max-w-md mx-auto glass-morphism p-10 rounded-3xl text-center">
+<div class="jumping-diamond mb-4 text-4xl"><i class="fas fa-gem"></i></div>
+<h2 class="gaming-font text-2xl text-center mb-3 uppercase">Ingresar</h2>
+<p class="text-gray-400 text-sm mb-8">Inicia sesión o regístrate en un solo toque con tu cuenta de Google.</p>
+<div class="space-y-4">
+<button type="button" onclick="handleGoogleLogin(this)" class="w-full bg-white text-gray-900 hover:bg-gray-100 py-4 px-6 rounded-xl font-bold uppercase text-sm flex items-center justify-center gap-3 transition"><i class="fab fa-google text-red-500 text-lg"></i> Continuar con Google</button>
+<button type="button" onclick="showSection('home')" class="w-full text-gray-500 text-xs uppercase font-bold pt-2">Volver a la tienda</button>
+</div>
 </section>
 
-<section id="register-form" class="hidden-section max-w-md mx-auto glass-morphism p-10 rounded-3xl">
-<h2 class="gaming-font text-2xl text-center mb-8 uppercase">Registro</h2>
-<form id="registerForm" class="space-y-5">
-<input type="email" id="regEmail" placeholder="Correo" class="w-full p-4 rounded-xl outline-none" required>
-<input type="password" id="regPass" placeholder="Contraseña (mín. 6)" class="w-full p-4 rounded-xl outline-none" required>
-<button type="submit" class="w-full btn-primary text-black py-4 rounded-xl font-bold uppercase">Crear Cuenta</button>
-<button type="button" onclick="showSection('welcome-screen')" class="w-full text-gray-500 text-xs uppercase font-bold pt-2">Volver</button>
-</form>
+<section id="register-form" class="hidden-section max-w-md mx-auto glass-morphism p-10 rounded-3xl text-center">
+<div class="jumping-diamond mb-4 text-4xl"><i class="fas fa-gem"></i></div>
+<h2 class="gaming-font text-2xl text-center mb-3 uppercase">Registro</h2>
+<p class="text-gray-400 text-sm mb-8">Crea tu cuenta al instante usando tu cuenta de Google.</p>
+<div class="space-y-4">
+<button type="button" onclick="handleGoogleLogin(this)" class="w-full bg-white text-gray-900 hover:bg-gray-100 py-4 px-6 rounded-xl font-bold uppercase text-sm flex items-center justify-center gap-3 transition"><i class="fab fa-google text-red-500 text-lg"></i> Registrarse con Google</button>
+<button type="button" onclick="showSection('home')" class="w-full text-gray-500 text-xs uppercase font-bold pt-2">Volver a la tienda</button>
+</div>
 </section>
 
 <section id="home" class="hidden-section max-w-6xl mx-auto">
@@ -435,7 +433,7 @@ input, select, textarea { background: rgba(0,0,0,0.5) !important; border: 1px so
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import { getAuth, onAuthStateChanged, signOut, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getAuth, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, sendEmailVerification } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, doc, setDoc, collection, addDoc, getDocs, updateDoc, onSnapshot, serverTimestamp, query, where, deleteDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -469,6 +467,7 @@ window.verificarCorreoAdmin = async () => {
         await currentUser.reload();
         if (currentUser.emailVerified) {
             await currentUser.getIdToken(true);
+            iniciarListenerOnline(true);
             showToast('✅ Tu correo ya está verificado. Prueba Saldo ahora.', 'success');
             setApiStatus('ok', '✅ Correo verificado');
             return;
@@ -562,7 +561,27 @@ function escucharUsuariosEnLinea(callback) {
             }
         });
         callback(usuarios);
-    }, () => {});
+    }, (err) => {
+        console.warn("Error escuchando online_users:", err);
+        onlineListenerStarted = false;
+        const list = document.getElementById('online-users-list');
+        if (!list) return;
+        const code = err?.code || '';
+        if (code === 'permission-denied') {
+            list.innerHTML = `<div class="text-center py-4 space-y-2">
+                <p class="text-xs text-yellow-400">⚠️ Tu cuenta admin necesita correo verificado para ver usuarios en línea.</p>
+                <div class="flex flex-wrap justify-center gap-2">
+                    <button type="button" onclick="handleGoogleLogin(this)" class="text-[11px] bg-white text-gray-900 px-3 py-1.5 rounded-lg font-bold"><i class="fab fa-google text-red-500 mr-1"></i>Entrar con Google</button>
+                    <button type="button" onclick="verificarCorreoAdmin()" class="text-[11px] bg-cyan-600/30 border border-cyan-400/40 text-cyan-300 px-3 py-1.5 rounded-lg font-bold">Verificar correo</button>
+                </div>
+            </div>`;
+        } else {
+            list.innerHTML = `<div class="text-center py-4 space-y-2">
+                <p class="text-xs text-red-400">❌ No se pudo cargar la lista (${escapeHtml(code || 'error')}).</p>
+                <button type="button" onclick="reintentarOnline()" class="text-[11px] bg-cyan-600/30 border border-cyan-400/40 text-cyan-300 px-3 py-1.5 rounded-lg font-bold">Reintentar</button>
+            </div>`;
+        }
+    });
 }
 
 function actualizarContadorOnline(usuarios) {
@@ -1418,7 +1437,24 @@ async function fetchTasa() { try { const res = await fetch('https://ve.dolarapi.
 fetchTasa();
 
 let onlineListenerStarted = false;
-function iniciarListenerOnline() { if (onlineListenerStarted || !currentUser || currentUser.email !== MASTER_ADMIN) return; onlineListenerStarted = true; escucharUsuariosEnLinea(actualizarContadorOnline); }
+let onlineUnsubscribe = null;
+function detenerListenerOnline() {
+    if (typeof onlineUnsubscribe === 'function') {
+        try { onlineUnsubscribe(); } catch (e) {}
+    }
+    onlineUnsubscribe = null;
+    onlineListenerStarted = false;
+}
+function iniciarListenerOnline(force = false) {
+    if (!currentUser || currentUser.email !== MASTER_ADMIN) return;
+    if (onlineListenerStarted && !force) return;
+    detenerListenerOnline();
+    onlineListenerStarted = true;
+    onlineUnsubscribe = escucharUsuariosEnLinea(actualizarContadorOnline);
+}
+window.reintentarOnline = () => {
+    iniciarListenerOnline(true);
+};
 
 onAuthStateChanged(auth, async (user) => {
     currentUser = user;
@@ -1428,18 +1464,24 @@ onAuthStateChanged(auth, async (user) => {
         document.getElementById('main-nav').classList.remove('hidden-section');
         document.getElementById('tasa-bar').classList.remove('hidden-section');
         if (user.email === MASTER_ADMIN) document.getElementById('admin-nav-btn').classList.remove('hidden-section');
+        else document.getElementById('admin-nav-btn').classList.add('hidden-section');
         await Promise.all([loadPackagesFromFirestore(), loadGamesFromFirestore()]);
         showSection('home');
         iniciarHeartbeat();
-        iniciarListenerOnline();
-        if (user.email === MASTER_ADMIN) window.iniciarActualizacionStock();
+        if (user.email === MASTER_ADMIN) {
+            iniciarListenerOnline(true);
+            window.iniciarActualizacionStock();
+        } else {
+            detenerListenerOnline();
+        }
     } else {
         detenerHeartbeat();
+        detenerListenerOnline();
+        document.getElementById('admin-nav-btn').classList.add('hidden-section');
         await Promise.all([loadPackagesFromFirestore(), loadGamesFromFirestore()]);
         showSection('home');
         document.getElementById('main-nav').classList.add('hidden-section');
         document.getElementById('tasa-bar').classList.add('hidden-section');
-        iniciarListenerOnline();
     }
 });
 
@@ -1456,8 +1498,38 @@ document.getElementById('player-capture')?.addEventListener('change', function(e
     } else { preview.classList.add('hidden-section'); }
 });
 
-document.getElementById('loginForm').onsubmit = async (e) => { e.preventDefault(); try { await signInWithEmailAndPassword(auth, document.getElementById('loginEmail').value, document.getElementById('loginPass').value); showToast('✅ Bienvenido', 'success'); } catch(e) { showToast("❌ " + e.message, 'error'); } };
-document.getElementById('registerForm').onsubmit = async (e) => { e.preventDefault(); if(document.getElementById('regPass').value.length < 6) { showToast("❌ Contraseña mínimo 6", 'error'); return; } try { const uc = await createUserWithEmailAndPassword(auth, document.getElementById('regEmail').value, document.getElementById('regPass').value); await saveUserDataToFirestore(uc.user); showToast("✅ Cuenta creada", 'success'); } catch(e) { showToast("❌ " + e.message, 'error'); } };
+let googleLoginBusy = false;
+window.handleGoogleLogin = async (btn) => {
+    if (googleLoginBusy) return;
+    googleLoginBusy = true;
+    const prevHtml = btn ? btn.innerHTML : '';
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i> Conectando...'; }
+    try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        const uc = await signInWithPopup(auth, provider);
+        currentUser = uc.user;
+        await verifyUserDataInFirestore(uc.user);
+        await registrarPresencia();
+        showToast('✅ Bienvenido', 'success');
+    } catch (e) {
+        const code = e?.code || '';
+        if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+            showToast('ℹ️ Cancelaste el inicio de sesión', 'info');
+        } else if (code === 'auth/popup-blocked') {
+            showToast('❌ Permite las ventanas emergentes para entrar con Google', 'error');
+        } else if (code === 'auth/unauthorized-domain') {
+            showToast('❌ Dominio no autorizado en Firebase Authentication', 'error');
+        } else if (code === 'auth/operation-not-allowed') {
+            showToast('❌ Activa Google en Firebase → Authentication → Sign-in method', 'error');
+        } else {
+            showToast('❌ ' + (e.message || 'No se pudo iniciar sesión con Google'), 'error');
+        }
+    } finally {
+        googleLoginBusy = false;
+        if (btn) { btn.disabled = false; btn.innerHTML = prevHtml; }
+    }
+};
 
 let seccionAnterior = 'home';
 window.volver = () => { showSection(seccionAnterior); };
@@ -1467,13 +1539,17 @@ window.showSection = (id) => {
     document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden-section'));
     const el = document.getElementById(id); if(el) el.classList.remove('hidden-section');
     if (id === 'history' && currentUser) fetchHistory();
-    if (id === 'admin-panel' && currentUser?.email === MASTER_ADMIN) { startAdminDashboard(); loadPackagesList(); }
+    if (id === 'admin-panel' && currentUser?.email === MASTER_ADMIN) {
+        startAdminDashboard();
+        loadPackagesList();
+        iniciarListenerOnline(!onlineListenerStarted);
+    }
     if (id === 'home') { renderGameSelector(); }
     const btnVolver = document.getElementById('btn-volver');
     if (btnVolver) { if (id === 'checkout-section' || id === 'history' || id === 'admin-panel') btnVolver.classList.remove('hidden-section'); else btnVolver.classList.add('hidden-section'); }
     window.scrollTo(0, 0);
 };
-window.handleLogout = async () => { await eliminarPresencia(); detenerHeartbeat(); signOut(auth).then(() => location.reload()); };
+window.handleLogout = async () => { detenerListenerOnline(); await eliminarPresencia(); detenerHeartbeat(); signOut(auth).then(() => location.reload()); };
 
 window.showAdminTab = (tab) => {
     document.querySelectorAll('.admin-tab-btn').forEach(btn => btn.classList.remove('active'));
